@@ -60,7 +60,7 @@ CREATE TABLE IF NOT EXISTS public.orders (
   category_id uuid        NOT NULL REFERENCES public.categories(id) ON DELETE CASCADE,
   data        jsonb       NOT NULL DEFAULT '{}'::jsonb,
   created_by  uuid,
-  status      text        NOT NULL DEFAULT 'pending',   -- pending 未收货 / received 已收货 / shipped 已出库
+  status      text        NOT NULL DEFAULT 'pending',   -- pending 未收货 / received 已收货 / shipped 已出库 / refunded 退单
   shipment_id uuid,
   shipped_at  timestamptz,
   created_at  timestamptz NOT NULL DEFAULT NOW(),
@@ -117,6 +117,16 @@ ALTER TABLE public.shipments ADD COLUMN IF NOT EXISTS proxy_profit numeric(12,2)
 ALTER TABLE public.shipments ADD COLUMN IF NOT EXISTS shipment_no text;
 ALTER TABLE public.shipments ADD COLUMN IF NOT EXISTS category_counts jsonb NOT NULL DEFAULT '[]'::jsonb;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_shipments_no ON public.shipments(shipment_no) WHERE shipment_no IS NOT NULL;
+
+-- 实际回款拆两笔：本金 + 利润款（商家可能分开给或一起给；actual_amount 保留为两笔合计的冗余展示列）
+ALTER TABLE public.shipments ADD COLUMN IF NOT EXISTS paid_principal numeric(12,2);
+ALTER TABLE public.shipments ADD COLUMN IF NOT EXISTS paid_profit numeric(12,2);
+-- 旧数据兼容：已填 actual_amount 的记录视为一笔本金回款
+UPDATE public.shipments SET paid_principal = actual_amount
+ WHERE actual_amount IS NOT NULL AND paid_principal IS NULL AND paid_profit IS NULL;
+
+-- 出货订单快照退单标记（退单后不计入出货单成本/回收/利润，订单状态改为 refunded）
+ALTER TABLE public.shipment_orders ADD COLUMN IF NOT EXISTS refunded boolean NOT NULL DEFAULT false;
 
 -- 出货记录（一次发货一条，含快递信息与利润快照）
 CREATE TABLE IF NOT EXISTS public.shipments (

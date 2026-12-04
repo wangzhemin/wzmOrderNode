@@ -15,8 +15,12 @@ const r2 = (v) => Math.round(n(v) * 100) / 100;
 router.get('/', async (req, res) => {
   try {
     const { category_id, from, to } = req.query;
-    // 基础条件：日期 + 家庭 + 筛选（正常订单与代收订单共用，params 一致）
-    const base = [`o.data->>'prebuy_date' IS NOT NULL`, `o.data->>'prebuy_date' <> ''`];
+    // 基础条件：日期 + 家庭 + 筛选（正常订单与代收订单共用，params 一致）；退单订单不计入统计
+    const base = [
+      `o.data->>'prebuy_date' IS NOT NULL`,
+      `o.data->>'prebuy_date' <> ''`,
+      `o.status <> 'refunded'`,
+    ];
     const params = [];
     params.push(req.familyScope || '00000000-0000-0000-0000-000000000000');
     base.push(`o.family_id = $${params.length}`);
@@ -144,6 +148,7 @@ router.get('/', async (req, res) => {
     const shipRes = await pool.query(
       `SELECT COUNT(*)::int AS count,
               COALESCE(SUM(express_fee), 0) AS express_fee,
+              COALESCE(SUM(COALESCE(paid_principal, 0) + COALESCE(paid_profit, 0)), 0) AS paid_amount,
               COALESCE(SUM(total_profit), 0) AS total_profit
        FROM shipments WHERE ${shipConds.join(' AND ')}`,
       shipParams
@@ -207,6 +212,7 @@ router.get('/', async (req, res) => {
         shipment: {
           count: n(shipRes.rows[0].count),
           express_fee: r2(shipRes.rows[0].express_fee),
+          paid_amount: r2(shipRes.rows[0].paid_amount),
           total_profit: r2(shipRes.rows[0].total_profit),
         },
       },
